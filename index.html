@@ -75,6 +75,8 @@ h1{font-size:34px;color:var(--accent)}h2{font-size:24px}
 #menu .box.wide .maps{grid-template-columns:repeat(3,1fr)}
 @media (max-height:500px){#menu .maps,#menu .box.wide .maps{grid-template-columns:repeat(6,1fr);gap:4px}#menu .maps button{padding:3px;font-size:11px}}
 #lock{position:fixed;inset:0;z-index:20;background:#060912ee;display:flex;overflow:auto;padding:12px}#lock form{width:100%;margin:auto;background:var(--panel);border:2px solid #ffd23f;border-radius:16px;padding:14px}#lock input{text-align:center}
+#clock{flex:none;font-size:20px;color:#ffc53d;min-width:52px;direction:ltr}#clock.low{color:#ff6b6b}#clock:empty{display:none}
+#over p{margin:0 0 8px}
 </style>
 </head>
 <body>
@@ -109,7 +111,7 @@ window.claude={use:async()=>{
 <div id="menu"><div class="box" id="box"></div></div>
 <div id="game" hidden>
   <div id="stage"><canvas id="cv" width="1920" height="864" aria-label="میدان نبرد"></canvas></div>
-  <div id="top"><div id="hud"></div><div id="status"><span id="msg"></span><span class="row" style="flex:none"><button id="full">تمام‌صفحه</button><button id="snd" aria-pressed="true">صدا: روشن</button><button id="skip" hidden>رد کردن نوبت</button><button id="quit">خروج</button></span></div></div>
+  <div id="top"><div id="hud"></div><div id="status"><b id="clock"></b><span id="msg"></span><span class="row" style="flex:none"><button id="full">تمام‌صفحه</button><button id="snd" aria-pressed="true">صدا: روشن</button><button id="quit">خروج</button></span></div></div>
   <div id="dock"><div id="pad"></div><div id="right"><button id="go" class="main">✔ تأیید</button><div id="btns"></div></div></div>
   <div id="over" hidden></div>
   <div id="rotate"><h2>گوشی را افقی بگیر</h2><p class="muted">اگر صفحه نمی‌چرخد، قفل چرخش گوشی را خاموش کن.</p><button id="anyway">همین‌طور ادامه بده</button></div>
@@ -368,23 +370,6 @@ function step(){
 }
 const settled=()=>!Q.length&&!bayramBusy()&&S.tanks.every(k=>!k.alive||k.ride||((k.st.fly||grounded(k))&&Math.abs(k.vx)<.2&&!k.slam));
 const alive=()=>S.tanks.filter(k=>k.alive).length;
-function nextTurn(){
- S.moved=false;
- const n=S.tanks.length;
- S.tanks[S.turn].st.stun=0;
- for(let guard=0;guard<20&&alive()>1;guard++){
-  S.turn=(S.turn+1)%n;if(S.turn===0)S.round++;
-  const k=S.tanks[S.turn];if(!k.alive)continue;
-  k.cd=k.cd.map(c=>Math.max(0,c-1));
-  for(const f of ['shield','shrink','invis','burrow','reflect','armor'])k.st[f]=0;
-  if(!k.ride&&blocked(k,k.x,k.y))teleport(k,k.x,k.y-12);
-  if(k.st.poison){k.st.poison--;damage(k,8);if(!k.alive)continue}
-  if(k.st.frozen){k.st.frozen=0;continue}
-  break;
- }
- S.wind=Math.floor(rnd()*11)-5;S.fuel=170;
-}
-
 /* ================= جلوه‌های تصویری =================
    فقط نمایشی: از Math.random استفاده می‌کند و هیچ‌چیز در S را تغییر نمی‌دهد. */
 const FXCAP=matchMedia('(pointer:coarse)').matches?420:700;
@@ -635,9 +620,9 @@ TANKS.push({n:'BAYRAM MAN',c:'#57a63a',secret:true,cool:[4,9,15],a:[
 const DETACH={i:'',n:'جدا شدن',k:'self',cd:0,d:'با یک پشتک از دشمن جدا شو'};
 const abil=(k,j)=>k.type===BM&&j===1&&k.ride?DETACH:TANKS[k.type].a[j];
 /* کول‌داون ثانیه‌ای و مستقل برای هر قدرت */
-const wait=(k,j)=>k.type===BM&&k.ready&&!(j===1&&k.ride)?Math.max(0,Math.ceil((k.ready[j]-Date.now())/1000)):0;
-const cooling=(k,j)=>k.cd[j]>0||wait(k,j)>0;
-const startCooldown=(k,j)=>{if(!k.ready)k.ready=[0,0,0];k.ready[j]=Date.now()+TANKS[BM].cool[j]*1000};
+/* کول‌داون بر حسب راند؛ بایرام: اسپری بدون انتظار، حمله یک راند، آخرالزمان دو راند */
+const cooling=(k,j)=>k.cd[j]>0;
+const startCooldown=(k,j)=>{const r=[0,1,2][j];if(r)k.cd[j]=r+1};
 function safeSpot(k){
  const home=k.home||[k.x,k.y];
  for(let d=0;d<W;d+=16)for(const s of [1,-1]){const x=Math.max(16,Math.min(W-16,home[0]+s*d));
@@ -664,13 +649,11 @@ function bayramLaunch(i,ab,a){
 function sprayStep(){
  const q=S.spray;if(!q)return;
  const k=S.tanks[q.o];
- if(q.live&&!spraying){S.spray=null;return}
  if(q.t<0){if(q.t===-WARM)sfx('crank');q.t++;return}
  if(q.t%4===0){
-  if(q.n>=SPRAY_MAX){if(spraying)spraying.drops=q.drops;S.spray=null;return}
-  if(q.live&&aim)q.drops.push([Math.round(aim.a*1000)/1000,Math.round(aim.p*100)/100]);
+  if(q.n>=SPRAY_MAX){S.spray=null;return}
   const d=q.drops[q.n++];
-  if(!d||!k.alive){if(spraying)spraying.drops=q.drops;S.spray=null;return}
+  if(!d||!k.alive){S.spray=null;return}
   const [a,p]=d,sp=8+p*13,jit=((q.n*37)%11-5)*.016;
   if(q.n===1)burstPipe(k,a);k.face=Math.cos(a)<0?-1:1;
   shot({x:k.x+k.face*16,y:k.y-20,lift:k.ride?0:1,vx:Math.cos(a+jit)*sp,vy:Math.sin(a+jit)*sp,g:.6,w:.3,o:q.o,drop:1,D:2,sz:3.6,fx:'10-0'});
@@ -787,10 +770,10 @@ function drawPickle(c,x,y,q,rot){
 /* ---------- رابط بازی ---------- */
 let spraying=null,shownSec=0,lastPick='',prepared=false,moveOpen=false,pt=null,mode='local',me=0,busy=false,sel=null,aim=null,moving=null,replayDone=null,simT=0,turnStart=Date.now(),lastSeq=0,running=false;
 const cv=$('cv'),ctx=cv.getContext('2d'),RES=1.5;cv.width=W*RES;cv.height=H*RES;
-const myTurn=()=>running&&!busy&&!spraying&&S&&alive()>1&&S.tanks[S.turn].alive&&(mode==='local'||S.turn===me);
+const myTurn=()=>running&&!busy&&!spraying&&S&&phase==='plan'&&!locked&&alive()>1&&canAct(S.tanks[S.turn]);
 function startGame(st,pl,m){
  closeLock();
- S=st;players=pl;mapId=m;Q=[];FX=[];busy=false;sel=aim=moving=null;replayDone=null;running=true;prepared=false;spraying=null;V=[];TV=[];shake=0;drag=null;terrainKey='';turnStart=Date.now();
+ S=st;players=pl;mapId=m;Q=[];FX=[];busy=false;sel=aim=moving=null;replayDone=null;running=true;prepared=false;phase='off';locked=false;ghost=null;path='';spraying=null;V=[];TV=[];shake=0;drag=null;terrainKey='';turnStart=Date.now();
  $('menu').hidden=true;$('game').hidden=false;$('over').hidden=true;
  fit();ui();
 }
@@ -798,32 +781,43 @@ function fit(){const s=$('stage'),k=Math.min(s.clientWidth/W,s.clientHeight/H);i
 addEventListener('resize',()=>{if(running)fit()});
 function ui(){
  if(!S)return;
- $('hud').innerHTML=S.tanks.map((k,i)=>`<div class="pl ${i===S.turn?'turn':''}"><b>${esc(players[i].name)}</b><div class="bar"><i style="width:${k.hp}%;background:${COLORS[i]}"></i></div>${k.alive?k.hp:'حذف شد'}</div>`).join('');
+ const sent=mode==='online'&&room&&room.state&&room.state.round===S.round?room.plans||{}:localPlans;
+ const planning=phase==='plan'||phase==='cover';
+ $('hud').innerHTML=S.tanks.map((k,i)=>`<div class="pl ${planning&&i===S.turn?'turn':''}"><b>${esc(players[i].name)}${planning&&sent[i]?' ✔':''}</b><div class="bar"><i style="width:${k.hp}%;background:${COLORS[i]}"></i></div>${k.alive?k.hp:'حذف شد'}</div>`).join('');
  if(myTurn()&&!prepared)prepare();
- const k=S.tanks[S.turn],mine=myTurn(),T=TANKS[k.type];
+ const k=S.tanks[S.turn],mine=myTurn()||!!spraying;
  const w=S.wind?`باد ${Math.abs(S.wind)} ${S.wind>0?'→':'←'}`:'بدون باد';
- let m=mine?`نوبت ${players[S.turn].name}`:busy?'...':`منتظر ${players[S.turn].name}`;
- if(mine&&S.moved&&!moveOpen)m='حرکت کردی؛ نوبت را تمام کن';
- else if(mine&&moveOpen)m=k.st.stun?'در تار گیر کرده‌ای':`سوخت ${Math.round(k.st.fly?k.fuel:S.fuel)}`;
- else if(mine){const a=abil(k,sel);m=a.d+(a.k==='aim'?' · برای تغییر نشانه بکش':a.k==='point'?' · برای جابه‌جا کردن هدف بکش':'')}
- $('msg').textContent=m+' · '+w;
+ let m;
+ if(phase==='run')m='اجرای همزمان حرکت‌ها…';
+ else if(phase==='send')m='در حال آماده کردن راند بعد…';
+ else if(!planning)m='';
+ else if(!k.alive)m='تانکت حذف شده؛ تماشا کن';
+ else if(k.st.frozen===2)m='یخ زده‌ای؛ این راند حرکتی نداری';
+ else if(locked)m='ثبت شد؛ منتظر بقیه';
+ else if(phase==='cover')m='';
+ else if(S.moved&&!moveOpen)m='حرکتت آماده است؛ ثبتش کن';
+ else if(moveOpen)m=k.st.stun?'در تار گیر کرده‌ای':`سوخت ${Math.round(ghost?ghost.fuel:flyPlan?320:170)} · بقیه فقط بعد از ثبتِ همه می‌بینند`;
+ else{const a=abil(k,sel);m=a.d+(a.k==='aim'?' · برای تغییر نشانه بکش':a.k==='point'?' · برای جابه‌جا کردن هدف بکش':'')}
+ $('msg').textContent=`راند ${S.round} · ${m} · ${w}`;
  /* در حالت آنلاین دکمه‌ها همیشه قدرت‌های خودت را نشان می‌دهند */
  const own=mode==='online'?S.tanks[me]:k,OT=TANKS[own.type],chosen=mine?sel:memOf(mode==='online'?me:S.turn).ab;
  const b=$('btns');
- b.innerHTML=`<button data-b="move" class="${mine&&moveOpen?'on':''}"><span><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/></svg></span>حرکت</button>`+OT.a.map((_,j)=>[abil(own,j),j]).map(([a,j])=>`<button data-b="${j}" class="${chosen===j?'on':''}" aria-pressed="${chosen===j}"><span>${badge(own.type,j)}</span>${a.n}${own.cd[j]?` (${own.cd[j]})`:wait(own,j)?` (${wait(own,j)}s)`:''}</button>`).join('');
- b.querySelectorAll('button').forEach(x=>{const v=x.dataset.b;x.disabled=!mine||(v==='move'?!!k.ride:(cooling(own,+v)||S.moved));x.onclick=()=>{if(v==='move')moveOpen=!moveOpen;else{if(S.moved)return;sel=+v;moveOpen=false}moving=null;ui()}});
+ b.innerHTML=`<button data-b="move" class="${mine&&moveOpen?'on':''}"><span><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#ffc53d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/></svg></span>حرکت</button>`+OT.a.map((_,j)=>[abil(own,j),j]).map(([a,j])=>`<button data-b="${j}" class="${chosen===j?'on':''}" aria-pressed="${chosen===j}"><span>${badge(own.type,j)}</span>${a.n}${own.cd[j]?` (${own.cd[j]})`:''}</button>`).join('');
+ b.querySelectorAll('button').forEach(x=>{const v=x.dataset.b;x.disabled=!mine||!!spraying||(v==='move'?!!k.ride||flyPlan:(cooling(own,+v)||S.moved||flyPlan));x.onclick=()=>{if(v==='move')moveOpen=!moveOpen;else{if(S.moved)return;sel=+v;moveOpen=false}moving=null;ui()}});
  const pad=$('pad');pad.innerHTML='';pad.hidden=!(mine&&moveOpen);
  const add=txt=>{const x=document.createElement('button');x.textContent=txt;pad.appendChild(x);return x};
  if(mine&&moveOpen){
   const hold=(txt,d)=>{const x=add(txt);x.onpointerdown=e=>{e.preventDefault();try{x.setPointerCapture(e.pointerId)}catch(_){}moving=d};x.onpointerup=x.onpointercancel=x.onlostpointercapture=()=>{moving=null};x.oncontextmenu=e=>e.preventDefault()};
   hold('◀','l');
-  if(k.st.fly){hold('▲','u');hold('▼','d')}
-  else add('⤴ پرش').onclick=()=>{if(!k.st.stun&&S.fuel>=20&&grounded(k)){k.vy=-7.6;S.fuel-=20;S.moved=true;ui()}};
+  if(flyPlan){hold('▲','u');hold('▼','d')}
+  else add('⤴ پرش').onclick=()=>{jumpReq=true};
   hold('▶','r');
+  if(S.moved||flyPlan)add('↺').onclick=()=>{resetGhost();ui()};
  }
- if(mine&&lastPick!==S.turn+':'+sel){lastPick=S.turn+':'+sel;const [c1,c2]=pal(k.type+'-'+sel);ring(k.x,k.y-28,56,c1,22,4);part('ring',k.x,k.y-28,{size:74,col:c2,life:20,w:3,inward:1})}
- const go=$('go'),hose=mine&&!S.moved&&k.type===BM&&sel===0;
- go.disabled=!mine||(!S.moved&&cooling(k,sel));go.textContent=!mine?'✔ تأیید':S.moved?'✔ پایان حرکت و نوبت':hose?'نگه دار تا بپاشی (تا ۲ ثانیه)':k.ride&&sel===1?'✔ جدا شدن':`✔ تأیید ${abil(k,sel).n}`;
+ if(myTurn()&&lastPick!==S.turn+':'+sel){lastPick=S.turn+':'+sel;const [c1,c2]=pal(k.type+'-'+sel);ring(k.x,k.y-28,56,c1,22,4);part('ring',k.x,k.y-28,{size:74,col:c2,life:20,w:3,inward:1})}
+ const go=$('go'),moveReady=S.moved||flyPlan,hose=mine&&!moveReady&&k.type===BM&&sel===0;
+ go.disabled=!mine||(!moveReady&&cooling(k,sel));
+ go.textContent=spraying?'در حال تنظیم پاشش… رها کن تا ثبت شود':!mine?(planning&&locked?'✔ ثبت شد':'✔ ثبت حرکت'):moveReady?'✔ ثبت جابه‌جایی':hose?'نگه دار و نشانه بگیر (تا ۲ ثانیه)':k.ride&&sel===1?'✔ جدا شدن':`✔ ثبت ${abil(k,sel).n}`;
  fit();
 }
 /* ---------- حافظه‌ی نشانه و قدرت ---------- */
@@ -842,27 +836,31 @@ function prepare(){
 }
 function confirmShot(){
  if(!myTurn())return;
- if(S.moved){endMove();return}
+ if(S.moved||flyPlan){submit({t:'move',fly:flyPlan,path});return}
  const k=S.tanks[S.turn],def=abil(k,sel);if(cooling(k,sel)||(k.type===BM&&sel===0))return;
- k.mem={a:aim.a,p:aim.p,ab:sel,pt:{x:pt.x,y:pt.y}};
- try{localStorage.setItem('vk-mem-'+players[S.turn].name,JSON.stringify(k.mem))}catch(_){}
- act(sel,def.k==='point'?{x:pt.x,y:pt.y}:def.k==='aim'?{a:aim.a,p:aim.p}:{});
+ const mem={a:aim.a,p:aim.p,ab:sel,pt:{x:pt.x,y:pt.y}};
+ try{localStorage.setItem('vk-mem-'+players[S.turn].name,JSON.stringify(mem))}catch(_){}
+ /* پرواز: اول مسیر را روی شبح می‌روی، بعد ثبت می‌کنی */
+ if(k.type===3&&sel===2){flyPlan=true;moveOpen=true;ghost=makeGhost();ui();return}
+ act(sel,def.k==='point'?{x:pt.x,y:pt.y}:def.k==='aim'?{a:aim.a,p:aim.p}:{},mem);
 }
 $('go').onclick=confirmShot;
-/* اسپری تا وقتی دکمه نگه داشته شده ادامه دارد */
+/* اسپری: تا وقتی دکمه نگه داشته شده، مسیر پاشش ضبط می‌شود و بعد همزمان با بقیه اجرا می‌شود */
 function sprayStart(){
  if(!myTurn()||S.moved)return;const k=S.tanks[S.turn];
  if(k.type!==BM||sel!==0||cooling(k,0))return;
- k.mem={a:aim.a,p:aim.p,ab:0,pt:{x:pt.x,y:pt.y}};
- spraying={i:S.turn,pre:JSON.parse(JSON.stringify(S))};moveOpen=false;
- bayramLaunch(S.turn,0,{a:aim.a,p:aim.p,live:true});
- $('go').textContent='در حال پاشش… رها کن تا تمام شود';
+ spraying={drops:[],t:0};moveOpen=false;ui();
+}
+function sprayTick(){
+ if(!spraying)return;
+ if(spraying.t++%4===0&&aim)spraying.drops.push([Math.round(aim.a*1000)/1000,Math.round(aim.p*100)/100]);
+ if(spraying.drops.length>=SPRAY_MAX)sprayStop();
 }
 function sprayStop(){
  if(!spraying)return;
- const {pre,i}=spraying,q=S.spray,drops=(q?q.drops:spraying.drops)||[];spraying=null;S.spray=null;
+ const drops=spraying.drops;spraying=null;
  if(!drops.length){ui();return}
- startCooldown(S.tanks[i],0);busy=true;simT=0;ui();replayDone=()=>finish(pre,{ab:0,a:{drops}});
+ submit({t:'shot',ab:0,a:{drops},mem:{a:aim.a,p:aim.p,ab:0,pt:{x:pt.x,y:pt.y}}});
 }
 const goBtn=$('go');
 goBtn.addEventListener('pointerdown',e=>{if(myTurn()&&S.tanks[S.turn].type===BM&&sel===0&&!S.moved){e.preventDefault();try{goBtn.setPointerCapture(e.pointerId)}catch(_){}sprayStart()}});
@@ -880,37 +878,20 @@ addEventListener('keydown',e=>{
  if(d){e.preventDefault();if(point){pt={x:mod(pt.x+d[0]*8,W),y:Math.max(0,Math.min(H,pt.y+d[1]*8))}}else aim={a:aim.a+d[0]*.04,p:Math.max(.1,Math.min(1,aim.p-d[1]*.03))}}
  else if(e.key==='Enter'&&e.target.tagName!=='BUTTON'){e.preventDefault();confirmShot()}
 });
-/* حرکت، کار همین نوبت است: بعد از آن شلیک نداریم */
-function endMove(){
- if(!myTurn()||!S.moved)return;
- const k=S.tanks[S.turn];moving=null;moveOpen=false;k.st.fly=0;
- const pre=JSON.parse(JSON.stringify(S));busy=true;simT=0;ui();replayDone=()=>finish(pre,null);
-}
-function act(ab,a){
- if(!myTurn())return;
- const k=S.tanks[S.turn];
- if(cooling(k,ab)||S.moved)return;
- moving=null;
- if(k.type===3&&ab===2){launch(S.turn,ab,a);S.moved=true;moveOpen=true;ui();return}
- const pre=JSON.parse(JSON.stringify(S));
- busy=true;moveOpen=false;simT=0;
- launch(S.turn,ab,a);ui();
- replayDone=()=>finish(pre,{ab,a});
-}
-function finish(pre,action){
- busy=false;S.tanks.forEach(k=>{k.st.fly=0;k.vx=0;k.slam=0});
- nextTurn();turnStart=Date.now();prepared=false;moveOpen=false;moving=null;
- if(mode==='online')pushTurn(pre,action);
- ui();checkWin();
+function act(ab,a,mem){
+ if(!myTurn()||S.moved)return;
+ if(cooling(S.tanks[S.turn],ab))return;
+ submit({t:'shot',ab,a,mem});
 }
 function checkWin(){
- if(alive()>1){$('over').hidden=true;return}
+ if(alive()>1)return;
+ phase='over';
  const i=S.tanks.findIndex(k=>k.alive);
  const o=$('over');o.hidden=false;
  o.innerHTML=`<h1>${i<0?'مساوی!':esc(players[i].name)+' برنده شد'}</h1><button class="main" id="again">بازی دوباره</button>`;
- $('again').onclick=leave;
+ $('again').onclick=leave;$('clock').textContent='';
 }
-function leave(){running=false;S=null;$('game').hidden=true;$('menu').hidden=false;if(mode==='online'&&room&&room.phase==='over')resetRoom();else welcome()}
+function leave(){phase='off';running=false;S=null;$('game').hidden=true;$('menu').hidden=false;if(mode==='online'&&room&&room.phase==='over')resetRoom();else welcome()}
 /* تمام‌صفحه و قفل افقی (اگر مرورگر اجازه بدهد) */
 function goFull(){try{const r=document.documentElement.requestFullscreen?.();r&&r.then(()=>screen_.orientation?.lock?.('landscape').catch(()=>{})).catch(()=>{})}catch(_){}}
 const screen_=window.screen;
@@ -938,6 +919,173 @@ stage.onpointermove=e=>{
  }
 };
 stage.onpointerup=stage.onpointercancel=stage.onlostpointercapture=e=>{if(drag&&e.pointerId===drag.id)drag=null};
+
+/* ================= راندهای همزمان =================
+   همه در ۳۰ ثانیه مخفیانه تصمیم می‌گیرند و بعد همه‌ی تصمیم‌ها با هم اجرا می‌شود. */
+const PLAN_MS=30000,GRACE_MS=12000,STALE_MS=180000,MAX_IDLE=3,PATH_MAX=900;
+let phase='off',locked=false,deadline=0,ghost=null,path='',jumpReq=false,flyPlan=false,movers=[],queue=[],localPlans={},running_plans={},lastFill=0,lastBeat=0,sending=false;
+const clone=o=>JSON.parse(JSON.stringify(o));
+const canAct=k=>k.alive&&k.st.frozen!==2;
+const required=st=>st.tanks.map((k,i)=>canAct(k)?i:-1).filter(i=>i>=0);
+const allIn=plans=>required(S).every(i=>plans&&plans[i]);
+/* یک گام حرکت؛ هم در برنامه‌ریزی (شبح) و هم در اجرای واقعی یکسان است */
+function moveStep(k,c){
+ if(c==='.'||k.st.stun)return;
+ const fly=k.st.fly;
+ if(c==='j'){if(k.fuel>=20&&grounded(k)){k.vy=-7.6;k.fuel-=20}return}
+ if(!(k.fuel>0))return;
+ let dx=0,dy=0;if(c==='l')dx=-1.6;if(c==='r')dx=1.6;if(c==='u')dy=-2;if(c==='d')dy=2;
+ if(dx)k.face=Math.sign(dx);
+ const x=wx(k.x+dx*(fly?1.6:1));let y=Math.max(30,k.y+dy);
+ /* بالا آمدن از لبه‌ی دهانه‌ها */
+ if(!fly&&dx&&blocked(k,x,y)&&grounded(k))for(let up=1;up<=9;up++)if(!blocked(k,x,y-up)){y-=up;break}
+ if(!blocked(k,x,y)){k.x=x;k.y=y;k.fuel-=fly?1:.8}
+}
+function makeGhost(){
+ const g=clone(S.tanks[S.turn]);g.fuel=flyPlan?320:170;g.st.fly=flyPlan?1:0;g.vx=0;return g;
+}
+function resetGhost(){ghost=null;path='';jumpReq=false;flyPlan=false;moving=null;moveOpen=false;if(S)S.moved=false}
+function ghostTick(){
+ if(!myTurn()||!moveOpen)return;
+ if(!ghost){if(!moving&&!jumpReq)return;ghost=makeGhost()}
+ if(path.length>=PATH_MAX||!ghost.alive)return;
+ const busyBody=!ghost.st.fly&&(!grounded(ghost)||ghost.vx);
+ if(!moving&&!jumpReq&&!busyBody)return;
+ const c=jumpReq?'j':moving||'.';jumpReq=false;path+=c;
+ moveStep(ghost,c);stepTank(ghost,S.turn);
+ if(!S.moved){S.moved=true;ui()}
+}
+/* --- شروع هر راند --- */
+function firstRound(st){st.round=1;st.turn=0;st.idle=0;st.miss=st.tanks.map(()=>0);st.wind=((st.seed>>>7)%11)-5;return st}
+function nextRound(){
+ S.round++;S.moved=false;
+ for(const k of S.tanks){
+  if(!k.alive)continue;
+  k.cd=k.cd.map(c=>Math.max(0,c-1));
+  for(const f of ['shield','shrink','burrow','reflect','armor'])k.st[f]=0;
+  /* یخ و تار: ضربه‌ی این راند، راند بعد را می‌گیرد */
+  for(const f of ['frozen','stun'])k.st[f]=k.st[f]===1?2:0;
+  if(!k.ride&&blocked(k,k.x,k.y))teleport(k,k.x,k.y-12);
+  if(k.st.poison){k.st.poison--;damage(k,8)}
+ }
+ S.wind=Math.floor(rnd()*11)-5;
+}
+function startPlanning(){
+ if(!S)return;
+ busy=false;resetGhost();spraying=null;prepared=false;lastPick='';
+ if(alive()<2){phase='over';ui();checkWin();return}
+ if(mode==='online'){
+  phase='plan';S.turn=me;deadline=Date.now()+PLAN_MS;
+  const plans=room&&room.state&&room.state.round===S.round?room.plans||{}:{};
+  locked=!!plans[me]||!canAct(S.tanks[me]);
+  ui();
+  if(allIn(plans))runRound(S,plans);
+ }else{queue=required(S);localPlans={};nextLocal()}
+}
+/* روی یک گوشی: هر نفر پنهانی تصمیم می‌گیرد */
+function nextLocal(){
+ resetGhost();
+ if(!queue.length){$('over').hidden=true;runRound(S,localPlans);return}
+ S.turn=queue.shift();phase='cover';locked=false;ui();
+ const o=$('over');o.hidden=false;
+ o.innerHTML=`<h1 style="color:${COLORS[S.turn]}">نوبت ${esc(players[S.turn].name)}</h1><p>گوشی را بده به او. بقیه نگاه نکنند!</p><button class="main" id="ready">آماده‌ام</button>`;
+ $('ready').onclick=()=>{o.hidden=true;phase='plan';deadline=Date.now()+PLAN_MS;prepared=false;lastPick='';ui()};
+}
+/* --- ثبت تصمیم --- */
+function submit(p){
+ if(phase!=='plan'||locked)return;
+ const i=S.turn;locked=true;spraying=null;resetGhost();drag=null;
+ if(mode==='local'){localPlans[i]=p;nextLocal();return}
+ const g=gid,r=S.round;ui();
+ const send=n=>tx(x=>{if(!x||x.phase!=='play'||x.gid!==g||x.state.round!==r||(x.plans||{})[i])return null;x.plans=x.plans||{};x.plans[i]=p;x.ts=Date.now();return x})
+  .catch(()=>{if(n<3)setTimeout(()=>send(n+1),1500);else $('msg').textContent='تصمیمت ارسال نشد. اینترنت را بررسی کن.'});
+ send(0);
+}
+/* وقت تمام شد: فقط کاری که واقعاً انجام شده ثبت می‌شود */
+function timeUp(){
+ if(spraying)sprayStop();
+ else if(S.moved&&path)submit({t:'move',fly:flyPlan,path});
+ else submit({t:'none'});
+}
+/* --- اجرای همزمان --- */
+function runRound(pre,plans){
+ const st=clone(pre);st.moved=false;
+ S=st;phase='run';busy=true;locked=true;simT=0;FX=[];Q=[];movers=[];spraying=null;drag=null;ghost=null;path='';moveOpen=false;moving=null;
+ running_plans=clone(plans||{});$('over').hidden=true;
+ const list=required(S).map(i=>({i,p:running_plans[i]||{t:'none'}}));
+ for(const k of S.tanks)k.st.invis=0;
+ /* اول سپرها، بعد جابه‌جایی آنی، بعد شلیک‌ها */
+ const rank=({i,p})=>{if(p.t!=='shot')return 3;const k=S.tanks[i],d=abil(k,p.ab);return d.k==='self'?0:k.type===7&&p.ab===2?1:2};
+ list.sort((a,b)=>rank(a)-rank(b)||a.i-b.i);
+ for(const {i,p} of list){
+  const k=S.tanks[i];
+  if(p.t==='shot'){
+   if(p.mem)k.mem=p.mem;
+   const a=p.a||{};launch(i,p.ab,a);
+  }else if(p.t==='move'){
+   k.fuel=170;if(p.fly)launch(i,2,{});
+   movers.push({i,path:String(p.path||'').slice(0,PATH_MAX),j:0});
+  }
+ }
+ ui();
+}
+function moversTick(){
+ for(const m of movers){const k=S.tanks[m.i];if(m.j<m.path.length&&k.alive){moveStep(k,m.path[m.j++]);k.walk=m.path[m.j-1]!=='.'}else{k.walk=false;k.st.fly=0}}
+}
+const moversDone=()=>movers.every(m=>m.j>=m.path.length||!S.tanks[m.i].alive);
+function endRound(){
+ const r=S.round,plans=running_plans,need=Object.keys(plans);
+ for(const k of S.tanks){k.st.fly=0;k.vx=0;k.slam=0;k.walk=false}
+ movers=[];Q=[];
+ /* بی‌حرکتی: سه راند همه ساکت = بستن بازی؛ سه راند یک نفر ساکت = حذف او */
+ const could=S.tanks.map((k,i)=>({k,i})).filter(({k})=>k.alive&&k.st.frozen!==2);
+ const acted=i=>plans[i]&&plans[i].t!=='none';
+ if(could.length)S.idle=could.some(({i})=>acted(i))?0:(S.idle||0)+1;
+ for(const {i} of could)S.miss[i]=acted(i)?0:(S.miss[i]||0)+1;
+ if(S.idle<MAX_IDLE)S.tanks.forEach((k,i)=>{if(k.alive&&S.miss[i]>=MAX_IDLE){k.hp=0;k.alive=false;onDeath(k)}});
+ nextRound();
+ if(mode==='local'){if(S.idle>=MAX_IDLE)closed();else startPlanning();return}
+ const post=clone(S),g=gid;
+ if(S.idle>=MAX_IDLE){
+  tx(x=>x&&x.gid===g&&x.phase==='play'?{phase:'none',why:'idle',ts:Date.now()}:null).catch(()=>{});
+  closed();return;
+ }
+ if(room&&room.gid===g&&room.state&&room.state.round>r){adopt();return}
+ phase='send';busy=true;ui();
+ const send=n=>tx(x=>{if(!x||x.gid!==g||x.phase!=='play'||x.state.round!==r)return null;x.last={round:r,pre:x.state,plans};x.state=post;x.plans={};x.ts=Date.now();if(post.tanks.filter(k=>k.alive).length<2)x.phase='over';return x})
+  .then(()=>{if(phase==='send')adopt()})
+  .catch(()=>{if(n<5)setTimeout(()=>send(n+1),1500);else $('msg').textContent='نتیجه‌ی راند ارسال نشد. اینترنت را بررسی کن.'});
+ send(0);
+}
+function adopt(){
+ if(!room||!room.state||room.gid!==gid)return;
+ if(room.state.round<=S.round-1)return;
+ S=clone(room.state);terrainKey='';startPlanning();
+}
+function closed(){
+ phase='closed';running=false;S=null;$('game').hidden=true;$('menu').hidden=false;$('over').hidden=true;screen='error';
+ view(`${title}<p class="err">سه راند هیچ‌کس حرکتی نکرد؛ اتاق بسته شد.</p><button class="main" id="back">برگشت به صفحه‌ی اول</button>`);
+ $('back').onclick=welcome;
+}
+/* ثانیه‌شمار، مهلت غایب‌ها و زنده نگه داشتن اتاق انتظار */
+function heartbeat(){
+ const now=Date.now();
+ if(running&&S&&(phase==='plan'||phase==='cover')){
+  const left=Math.max(0,Math.ceil((deadline-now)/1000));
+  $('clock').textContent=phase==='plan'?`⏱ ${left}`:'';
+  $('clock').classList.toggle('low',left<=5);
+  if(phase==='plan'&&now>=deadline&&!locked)timeUp();
+  if(mode==='online'&&phase==='plan'&&now>deadline+GRACE_MS&&now-lastFill>4000){
+   lastFill=now;const g=gid,r=S.round;
+   tx(x=>{if(!x||x.gid!==g||x.phase!=='play'||x.state.round!==r)return null;x.plans=x.plans||{};for(const i of required(x.state))if(!x.plans[i])x.plans[i]={t:'none'};x.ts=Date.now();return x}).catch(()=>{});
+  }
+ }else $('clock').textContent='';
+ if(mode==='online'&&!running&&screen==='room'&&room&&room.phase==='lobby'&&now-lastBeat>30000&&room.players.some(p=>p.pid===pid)){
+  lastBeat=now;tx(x=>{if(!x||x.phase!=='lobby')return null;x.ts=Date.now();return x}).catch(()=>{});
+ }
+}
+setInterval(heartbeat,500);
+const stale=r=>!!r&&(r.phase==='lobby'||r.phase==='play')&&Date.now()-(r.ts||0)>STALE_MS;
 
 /* ---------- تصویر تانک‌ها ---------- */
 const SPRITES=[
@@ -1235,7 +1383,7 @@ function draw(t){
  ctx.drawImage(terrain(),0,0,W,H);liquid(t);
  S.tanks.forEach((k,i)=>{
   if(!k.alive)return;
-  const own=mode==='online'?i===me:i===S.turn;
+  const own=mode==='online'?i===me:phase==='plan'&&i===S.turn;
   if(k.st.invis&&!own)return;
   if(k.away||(k.ride&&S.tanks[k.ride.t].st.invis&&!own))return;
   for(const ox of m.wrap?[-W,0,W]:[0]){
@@ -1245,13 +1393,13 @@ function draw(t){
    if(k.st.invis||k.st.burrow)ctx.globalAlpha=.3;
    ctx.save();ctx.translate(R_(-sh,sh)*.5+v.rx*rc,R_(-sh,sh)*.25+v.ry*rc*.5);
    ctx.save();if(k.slam){ctx.translate(0,-28);ctx.rotate(t/90*k.face);ctx.translate(0,28)}
-   const live=i===S.turn&&myTurn()&&aim&&!moveOpen,ang=live?aim.a:memOf(i).a;
-   const face=live&&!S.moved&&abil(k,sel).k==='aim'&&!k.ride?(Math.cos(aim.a)<0?-1:1):k.face;
+   const live=i===S.turn&&(myTurn()||!!spraying)&&aim&&!moveOpen,ang=live?aim.a:memOf(i).a;
+   const face=live&&!S.moved&&!flyPlan&&abil(k,sel).k==='aim'&&!k.ride?(Math.cos(aim.a)<0?-1:1):k.face;
    /* تانک کمی به سمت زاویه‌ی نشانه کج می‌شود */
    const tilt=Math.max(-.22,Math.min(.22,Math.atan2(Math.sin(ang),Math.abs(Math.cos(ang)))*.3))*face;
    if(k.type===BM){
     const r=k.ride,n=r?r.age-30:-1;
-    POSE={walk:i===S.turn&&!!moving&&!k.st.fly,spray:S.spray&&S.spray.o===i&&S.spray.t>=0,charge:S.spray&&S.spray.o===i&&S.spray.t<0?(WARM+S.spray.t)/WARM:0,squash:r&&r.age<30?Math.max(0,1-r.age/16):0,lift:r&&r.age<30?Math.sin(r.age/30*Math.PI):k.back&&k.flip?.5:0,
+    POSE={walk:!!k.walk&&!k.st.fly,spray:S.spray&&S.spray.o===i&&S.spray.t>=0,charge:S.spray&&S.spray.o===i&&S.spray.t<0?(WARM+S.spray.t)/WARM:0,squash:r&&r.age<30?Math.max(0,1-r.age/16):0,lift:r&&r.age<30?Math.sin(r.age/30*Math.PI):k.back&&k.flip?.5:0,
      punch:r&&n>=0&&r.hits<8?Math.sin((n%10)/10*Math.PI):0,ride:!!r,open:!!r&&r.hits<8,flip:k.flip?(36-k.flip)/36:0,land:k.land?k.land/18:0,cheer:k.cheer>0,hurt:v.hit>0};
    }
    ctx.save();ctx.scale(TANK_SCALE,TANK_SCALE);drawTank(ctx,k.type,COLORS[i],face,k.st.shrink,t,tilt);ctx.restore();
@@ -1264,10 +1412,15 @@ function draw(t){
    ctx.font='bold 15px Vazirmatn,Tahoma';ctx.textAlign='center';ctx.lineWidth=4;ctx.strokeStyle='#000a';ctx.fillStyle=COLORS[i];
    const tag=players[i].name;
    const top=k.st.shrink?-48:-86-(k.ride?16:0);ctx.strokeText(tag,0,top);ctx.fillText(tag,0,top);
-   if(i===S.turn){ctx.fillStyle='#ffc53d';ctx.beginPath();const b=Math.sin(t/180)*3;ctx.moveTo(-8,top-28+b);ctx.lineTo(8,top-28+b);ctx.lineTo(0,top-18+b);ctx.fill()}
+   if((phase==='plan')&&i===S.turn){ctx.fillStyle='#ffc53d';ctx.beginPath();const b=Math.sin(t/180)*3;ctx.moveTo(-8,top-28+b);ctx.lineTo(8,top-28+b);ctx.lineTo(0,top-18+b);ctx.fill()}
    ctx.restore();
   }
  });
+ /* شبح: جای تانک خودت بعد از حرکت؛ دیگران آن را نمی‌بینند */
+ if(ghost&&phase==='plan'&&S.moved){
+  const k=ghost;ctx.save();ctx.globalAlpha=.55;ctx.translate(k.x,k.y);ctx.scale(TANK_SCALE,TANK_SCALE);drawTank(ctx,k.type,COLORS[S.turn],k.face,k.st.shrink,t,0);ctx.restore();
+  ctx.save();ctx.setLineDash([6,6]);ctx.strokeStyle='#ffc53d';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(k.x,k.y,34,8,0,0,7);ctx.stroke();ctx.restore();
+ }
  waterJet(ctx);
  for(const p of Q){
   if(p.fx==='1-0'){ctx.save();ctx.globalCompositeOperation='lighter';for(const [col,w] of [['#3aa0ff',9],['#ffffff',2.5]]){ctx.strokeStyle=col;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(p.x,0);for(let y=24;y<p.y;y+=24)ctx.lineTo(p.x+R_(-11,11),y);ctx.lineTo(p.x,p.y);ctx.stroke()}ctx.restore()}
@@ -1278,7 +1431,7 @@ function draw(t){
  for(const f of FX)if(f.txt){const q=50-f.t,sc=1+Math.max(0,8-q)*.09;ctx.save();ctx.translate(f.x,f.y-40-q*.7);ctx.scale(sc,sc);ctx.globalAlpha=Math.min(1,f.t/14);ctx.font='bold 24px Lalezar,Vazirmatn';ctx.textAlign='center';ctx.lineWidth=5;ctx.strokeStyle='#3a0508';ctx.fillStyle='#ffe37a';ctx.direction='ltr';ctx.strokeText(f.txt,0,0);ctx.fillText(f.txt,0,0);ctx.restore()}
  edges(t);
  if(S.tanks.some(k=>k.cheer>0)){ctx.save();ctx.globalAlpha=.2+Math.sin(t/90)*.06;ctx.fillStyle='#3cff2a';ctx.fillRect(0,0,W,H);ctx.restore()}
- if((myTurn()||spraying)&&!S.moved&&aim){
+ if((myTurn()||spraying)&&!S.moved&&!flyPlan&&aim){
   const k=S.tanks[S.turn],kind=abil(k,sel).k;
   ctx.textAlign='center';ctx.font='bold 16px Vazirmatn';ctx.lineWidth=4;ctx.strokeStyle='#000b';
   if(kind==='aim'){
@@ -1301,38 +1454,19 @@ function draw(t){
  }
 }
 let acc=0,prev=0;
-function coolLabels(){
- const k=S.tanks[S.turn];
- document.querySelectorAll('#btns [data-b]').forEach(b=>{if(b.dataset.b==='move')return;const j=+b.dataset.b,a=abil(k,j);b.disabled=cooling(k,j)||S.moved;b.lastChild.textContent=a.n+(wait(k,j)?` (${wait(k,j)}s)`:'')});
- if(!S.moved)$('go').disabled=cooling(k,sel);
-}
 function tick(){
- if(myTurn()&&moveOpen&&moving){
-  const k=S.tanks[S.turn],fly=k.st.fly,fuel=fly?k.fuel:S.fuel;
-  if(!k.st.stun&&fuel>0){
-   let dx=0,dy=0;if(moving==='l')dx=-1.6;if(moving==='r')dx=1.6;if(moving==='u')dy=-2;if(moving==='d')dy=2;
-   if(dx)k.face=Math.sign(dx);
-   const x=wx(k.x+dx*(fly?1.6:1));let y=Math.max(30,k.y+dy);
-   /* بالا آمدن از لبه‌ی دهانه‌ها */
-   if(!fly&&dx&&blocked(k,x,y)&&grounded(k))for(let up=1;up<=9;up++)if(!blocked(k,x,y-up)){y-=up;break}
-   if(!blocked(k,x,y)){k.x=x;k.y=y;if(fly)k.fuel--;else S.fuel-=.8;if(!S.moved){S.moved=true;ui()}}
-  }
- }
- const cur=running&&!busy&&(mode==='local'||S.turn===me)&&S.tanks[S.turn].alive?S.tanks[S.turn]:null;
+ ghostTick();sprayTick();
+ if(phase==='run')moversTick();
  step();updateFX();
- if(spraying&&(!S.spray||!S.tanks[spraying.i].alive||alive()<2)){if(S.spray)spraying.drops=S.spray.drops;sprayStop()}
- const sec=Date.now()/1000|0;if(sec!==shownSec){shownSec=sec;if(myTurn()&&S.tanks[S.turn].type===BM)coolLabels()}
- if(replayDone){simT=S.spray?0:simT+1;if((simT>20&&settled()&&!FX.length)||simT>900){const f=replayDone;replayDone=null;Q=[];f()}}
- /* افتادن هنگام حرکت، نوبت را تمام می‌کند */
- else if(cur&&!cur.alive)finish(JSON.parse(JSON.stringify(S)),null);
+ if(phase==='run'){simT=S.spray?0:simT+1;if((simT>20&&moversDone()&&settled()&&!FX.length)||simT>1600)endRound()}
 }
 function loop(t){
  requestAnimationFrame(loop);
  if(!running||!S){prev=t;return}
  acc+=Math.min(100,t-prev);prev=t;
  while(acc>=16.67){acc-=16.67;tick()}
+ if(!running||!S)return;
  draw(t);
- $('skip').hidden=!(mode==='online'&&!busy&&S.turn!==me&&alive()>1&&Date.now()-turnStart>45000);
 }
 requestAnimationFrame(loop);
 
@@ -1345,7 +1479,7 @@ function view(html){box.classList.remove('wide');box.innerHTML=html}
 const title='<h2>به varagh kade خوش اومدین</h2>';
 function welcome(){
  closeLock();screen='welcome';
- view(`<h1>به varagh kade خوش اومدین</h1><canvas id="art" width="360" height="130" style="max-width:100%;align-self:center"></canvas><p class="muted">نبرد تانک‌ها، دو تا چهار نفره. آخرین تانکِ زنده برنده است.</p><button class="main" id="on">بازی آنلاین (هر نفر با گوشی خودش)</button><button id="loc">روی همین گوشی، نوبتی</button>`);
+ view(`<h1>به varagh kade خوش اومدین</h1><canvas id="art" width="360" height="130" style="max-width:100%;align-self:center"></canvas><p class="muted">نبرد تانک‌ها، دو تا چهار نفره. آخرین تانکِ زنده برنده است.</p><button class="main" id="on">بازی آنلاین (هر نفر با گوشی خودش)</button><button id="loc">روی همین گوشی (پنهانی، یکی‌یکی)</button>`);
  const c=$('art').getContext('2d');[0,3,9,8].forEach((t,i)=>{c.save();c.translate(50+i*87,105);c.scale(1.9,1.9);drawTank(c,t,COLORS[i],i<2?1:-1,false,500);c.restore()});
  $('on').onclick=()=>{if(matchMedia('(pointer:coarse)').matches)goFull();mode='online';askName()};
  $('loc').onclick=()=>{if(matchMedia('(pointer:coarse)').matches)goFull();mode='local';chooseCount([])};
@@ -1404,7 +1538,7 @@ function tankPicker(head,taken,cb,foot){
 function chooseCount(){setup((n,m)=>{
  const list=[];
  const next=()=>{
-  if(list.length===n){const st=newState(n,m,list.map(p=>p.tank),(Date.now()>>>0));mapId=m;S=st;S.turn=n-1;S.round=0;nextTurn();startGame(S,list,m);return}
+  if(list.length===n){mapId=m;startGame(firstRound(newState(n,m,list.map(p=>p.tank),(Date.now()>>>0))),list,m);startPlanning();return}
   const i=list.length,taken={};list.forEach(p=>taken[p.tank]=p.name);
   tankPicker(`<h2 style="color:${COLORS[i]}">بازیکن ${i+1}</h2><input id="nm" maxlength="12" placeholder="اسم بازیکن" aria-label="اسم بازیکن"><p>تانکت را انتخاب کن</p>`,taken,t=>{list.push({name:$('nm').value.trim()||'بازیکن '+(i+1),tank:t});next();$('menu').scrollTop=0});
  };next();
@@ -1435,11 +1569,11 @@ function online(){
 function resetRoom(){screen='room';tx(r=>r&&r.phase==='over'?{phase:'none'}:null).then(online,fail)}
 let myTank=-1;
 function lobby(){
- const r=room;
+ const r=stale(room)?null:room;
  if(!r||r.phase==='none'||r.phase==='over'){
   if(myTank<0){screen='room';tankPicker(`${title}<p>${esc(myName)}، تانکت را انتخاب کن</p>`,{},t=>{myTank=t;lobby();$('menu').scrollTop=0},'<button id="back">برگشت</button>');$('back').onclick=welcome;return}
   setup((n,m)=>{view(`${title}<p>در حال ساخت اتاق…</p>`);screen='room';
-   tx(x=>x&&(x.phase==='lobby'||x.phase==='play')?null:{phase:'lobby',need:n,map:m,host:pid,players:[{pid,name:myName,tank:myTank}]}).then(()=>{screen='room';lobby()},fail)},()=>{myTank=-1;lobby()});
+   tx(x=>x&&(x.phase==='lobby'||x.phase==='play')&&!stale(x)?null:{phase:'lobby',ts:Date.now(),need:n,map:m,host:pid,players:[{pid,name:myName,tank:myTank}]}).then(()=>{screen='room';lobby()},fail)},()=>{myTank=-1;lobby()});
   return;
  }
  screen='room';
@@ -1457,10 +1591,10 @@ function lobby(){
   if(r.players.length>=r.need){view(`${head}<p>اتاق پر است.</p>${foot}`)}
   else tankPicker(head+`<p>${esc(myName)}، تانکت را انتخاب کن تا وارد بازی شوی</p>`,taken,t=>{myTank=t;tx(x=>{
    if(!x||x.phase!=='lobby'||x.players.length>=x.need||x.players.some(p=>p.pid===pid||p.tank===t))return null;
-   x.players.push({pid,name:myName,tank:t});
+   x.players.push({pid,name:myName,tank:t});x.ts=Date.now();
    if(x.players.length===x.need){
-    const keepS=S,keepM=mapId;mapId=x.map;S=newState(x.need,x.map,x.players.map(p=>p.tank),(Date.now()>>>0));S.turn=x.need-1;S.round=0;nextTurn();
-    x.phase='play';x.state=S;x.seq=1;x.gid=Date.now();S=keepS;mapId=keepM;
+    const keepM=mapId;mapId=x.map;
+    x.phase='play';x.state=firstRound(newState(x.need,x.map,x.players.map(p=>p.tank),(Date.now()>>>0)));x.plans={};x.gid=Date.now();mapId=keepM;
    }
    return x;
   }).catch(fail)},foot);
@@ -1471,31 +1605,24 @@ const resetBtn=()=>'<button id="reset">بستن این اتاق و ساخت ات
 function bindReset(){const b=$('reset');if(!b)return;let armed=false;b.onclick=()=>{if(!armed){armed=true;b.textContent='همه بیرون می‌روند. دوباره بزن';return}tx(()=>({phase:'none'})).catch(fail)}}
 let gid=0;
 function enter(){
- me=room.players.findIndex(p=>p.pid===pid);gid=room.gid;lastSeq=room.seq;
- startGame(JSON.parse(JSON.stringify(room.state)),room.players,room.map);
- checkWin();
+ me=room.players.findIndex(p=>p.pid===pid);gid=room.gid;
+ startGame(clone(room.state),room.players,room.map);
+ startPlanning();
 }
-function pushTurn(pre,action){
- const seq=++lastSeq,post=JSON.parse(JSON.stringify(S)),g=gid;
- const send=n=>tx(x=>{if(!x||x.gid!==g||x.seq!==seq-1)return null;x.seq=seq;x.state=post;x.last=action?{pre,action,who:pre.turn}:null;if(post.tanks.filter(k=>k.alive).length<2)x.phase='over';return x})
-  .catch(()=>{if(n<3)setTimeout(()=>send(n+1),1500);else $('msg').textContent='نوبت ارسال نشد. اینترنت را بررسی کن.'});
- send(0);
-}
-$('skip').onclick=()=>{if(busy||!S)return;const pre=JSON.parse(JSON.stringify(S));turnStart=Date.now();prepared=false;nextTurn();pushTurn(pre,null);ui();checkWin()};
-let queued=false;
 function sync(){
  if(mode!=='online')return;
  if(running){
-  if(!room||room.gid!==gid){if(alive()<2)return;running=false;S=null;$('game').hidden=true;$('menu').hidden=false;online();return}
-  if(room.seq<=lastSeq)return;
-  if(busy){queued=true;return}
-  const post=JSON.parse(JSON.stringify(room.state)),last=room.last,one=room.seq===lastSeq+1;
-  lastSeq=room.seq;moving=null;prepared=false;turnStart=Date.now();
-  const apply=()=>{const old=S;post.tanks.forEach((k,i)=>{const d=old.tanks[i].hp-k.hp;if(d>0&&old.tanks[i].alive){S=old;onHit(i,d)}});S=post;busy=false;prepared=false;Q=[];turnStart=Date.now();ui();checkWin();if(queued){queued=false;sync()}};
-  if(one&&last&&last.action){
-   S=JSON.parse(JSON.stringify(last.pre));busy=true;simT=0;FX=[];Q=[];
-   launch(last.who,last.action.ab,last.action.a);replayDone=apply;ui();
-  }else apply();
+  if(room&&room.phase==='none'&&room.why==='idle'){if(phase!=='over'&&phase!=='run')closed();return}
+  if(!room||room.gid!==gid){if(alive()<2)return;phase='off';running=false;S=null;$('game').hidden=true;$('menu').hidden=false;online();return}
+  if(phase==='run'||phase==='over')return;
+  if(room.state.round>S.round){
+   if(room.last&&room.last.round===S.round)runRound(room.last.pre,room.last.plans);
+   else adopt();
+  }else if(room.state.round===S.round&&phase==='plan'){
+   const plans=room.plans||{};
+   if(plans[me]&&!locked){locked=true;resetGhost();spraying=null}
+   if(allIn(plans))runRound(S,plans);else ui();
+  }
  }else if(screen==='room'){if($('menu').hidden===false)lobby()}
 }
 window.claude?.use?.('db').then(d=>{
