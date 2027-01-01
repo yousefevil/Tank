@@ -314,7 +314,7 @@ function hit(p,ti){
 }
 function stepShot(p){
  p.age++;
- if(p.seek||p.deco)return specialShot(p);
+ if(p.seek||p.deco||p.big)return specialShot(p);
  if(p.walker){
   const t=nearest(p.x,p.y,p.o);
   if(t){const d=wdx(p.x,t.x),nx=p.x+Math.sign(d)*p.walker;if(!solid(nx,p.y-6))p.x=wx(nx);else if(solid(p.x,p.y+2))p.vy=-5}
@@ -477,6 +477,10 @@ function trail(p){
  if(p.hook)return;
  if(n.startsWith('10-')){
   if(p.seek&&p.age<p.delay)return;
+  /* خیارشور بزرگ خودش دیده شود: فقط چند قطره‌ی براق از آن می‌ریزد */
+  if(p.big){if(clock%2===0)part('glow',p.x+R_(-p.sz,p.sz),p.y+p.sz*.5,{vy:.8,g:.12,life:24,size:5,col:PAL['10-2'][0]});return}
+  if(p.frag)return;
+  if(p.seek){if(clock%2===0)part('glow',p.x-p.vx,p.y-p.vy,{life:12,size:7,col:PAL['10-2'][1]});return}
   if(n==='10-0'){for(let j=0;j<2;j++){const u=R_(0,1);part('drop',p.x-p.vx*u*3+R_(-8,8),p.y-p.vy*u*3+R_(-8,8),{vx:p.vx*.4+R_(-2.4,2.4),vy:p.vy*.4+R_(-2.8,1.6),g:.32,life:R_(16,32),size:R_(2,4.6)})}}
   else{part('glow',p.x,p.y,{life:20,size:p.sz*1.5,col:b});if(clock%2===0)part('glow',p.x+R_(-8,8),p.y+R_(-8,8),{vy:.6,g:.1,life:24,size:4,col:a})}
   return;
@@ -497,7 +501,7 @@ function drawProj(c,p,id,t){
   /* فقط ظاهر: قطره از دهانه‌ی لوله دیده می‌شود و سریع روی مسیر واقعی می‌نشیند */
   const q=p.lift?Math.max(0,1-p.age/7):0;c.translate(p.x+Math.sign(p.vx)*14*q,p.y-16*q);c.rotate(an);c.fillStyle='#2fa8ffd8';c.beginPath();c.moveTo(r+1,0);c.quadraticCurveTo(r,r,0,r*.8);c.lineTo(-r*3.2,0);c.lineTo(0,-r*.8);c.quadraticCurveTo(r,-r,r+1,0);c.fill();c.fillStyle='#eafaff';c.beginPath();c.arc(r*.1,-r*.2,r*.45,0,7);c.fill();c.restore();return}
  if(n==='10-1'){c.save();c.translate(p.x,p.y+18);const f=p.vx<0?-1:1;c.translate(0,-18);c.rotate(Math.atan2(p.vy,Math.abs(p.vx))*f*.6);c.translate(0,18);c.scale(TANK_SCALE*.93*f,TANK_SCALE*.93);const keep=POSE;POSE={lift:.6,punch:1,open:1};drawBayram(c,t);POSE=keep;c.restore();return}
- if(n==='10-2'){if(p.seek&&p.age<p.delay)return;drawPickle(c,p.x,p.y,p.sz,p.deco?t/60:an);return}
+ if(n==='10-2'){if(p.seek&&p.age<p.delay)return;drawPickle(c,p.x,p.y,p.sz,p.big?t/130:p.deco?t/60+p.sz:an);return}
  c.save();c.translate(p.x,p.y);
  const poly=(pts,f)=>{c.beginPath();pts.forEach((q,i)=>i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]));c.closePath();c.fillStyle=f;c.fill();c.strokeStyle=ink;c.lineWidth=1.2;c.stroke()};
  const ball=(x,y,q,hi,lo)=>{const g=c.createRadialGradient(x-q*.35,y-q*.35,q*.1,x,y,q);g.addColorStop(0,hi);g.addColorStop(1,lo);c.fillStyle=g;c.beginPath();c.arc(x,y,q,0,TAU);c.fill();c.strokeStyle=ink;c.lineWidth=1;c.stroke()};
@@ -649,8 +653,9 @@ function bayramLaunch(i,ab,a){
   shot({x:k.x,y:k.y-20,vx:Math.cos(a.a)*sp,vy:Math.sin(a.a)*sp,w:0,o:i,body:1,D:0,sz:11,fx:'10-1'});sfx('leap');
  }else{
   startCooldown(k,2);k.cheer=60;sfx('ult');
-  shot({x:k.x,y:k.y-40,vx:0,vy:-11,o:i,deco:1,sz:13,fx:'10-2'});
-  let n=0;S.tanks.forEach((t,j)=>{if(j!==i&&t.alive){shot({x:t.x,y:-30,vx:0,vy:0,o:i,seek:j+1,delay:42+n*9,sz:9,fx:'10-2'});n++}});
+  /* یک خیارشور بزرگ به آسمان پرت می‌شود، می‌ترکد و خیارشورهای کوچک به حریف‌ها می‌خورند */
+  shot({x:k.x,y:k.y-40,vx:0,vy:0,o:i,big:1,x0:k.x,y0:k.y-40,sz:16,fx:'10-2'});
+  let n=0;S.tanks.forEach((t,j)=>{if(j!==i&&t.alive){shot({x:k.x,y:BURSTY,vx:0,vy:0,o:i,seek:j+1,delay:BURST+1+n*3,sz:14,fx:'10-2'});n++}});
  }
 }
 function sprayStep(){
@@ -708,13 +713,33 @@ function bayramStep(k){
 function bayramLanded(k){if(k.back&&!k.flip&&grounded(k)){k.back=0;k.land=18;smoke(k.x,k.y,6,10,'#c8c4b0')}}
 const bayramBusy=()=>!!S.spray||S.tanks.some(k=>k.type===BM&&k.alive&&(k.away||k.back||k.land||k.cheer>0||(k.ride&&k.ride.hits<8&&S.tanks[k.ride.t].alive)));
 /* گلوله‌های مخصوص؛ مقدار برگشتی: ادامه داشته باشد؟ */
+const BURST=46,BURSTY=110;
+function burstPickle(p){
+ const {x,y}=p;
+ flash(x,y,150,'#d8ff8a',16);flash(x,y,70,'#ffffff',9);ring(x,y,170,'#9dff4a',28,9);ring(x,y,100,'#efffb0',20,5);
+ burst('glow',x,y,46,11,{col:'#9dff4a',g:.15,life:42,size:8});burst('debris',x,y,30,10,{col:'#4f9a2e',g:.32,spin:.4,life:52,size:8});smoke(x,y,12,26,'#a8d878');
+ shake=14;sfx('pickle');sfx('impact');
+ /* تکه‌های ریزِ تزئینی که می‌ریزند */
+ for(let j=0;j<10;j++){const a=j*Math.PI/5+.3;Q.push({age:0,frag:1,deco:1,x,y,vx:Math.cos(a)*(4+j%3),vy:Math.sin(a)*(4+j%3)-3,o:p.o,sz:5+j%3,fx:'10-2'})}
+}
 function specialShot(p){
+ if(p.big){ /* بالا رفتن، لرزیدن و ترکیدن */
+  const u=Math.min(1,p.age/(BURST-12)),e=1-(1-u)*(1-u),shk=u>=1?Math.sin(p.age*2.4)*4:0;
+  const nx=wx(p.x0+wdx(p.x0,W/2)*u+shk),ny=p.y0+(BURSTY-p.y0)*e;
+  p.vx=wdx(p.x,nx);p.vy=ny-p.y;p.x=nx;p.y=ny;p.sz=16+e*26+(u>=1?(p.age-BURST+12)*.8:0);
+  if(p.age<BURST)return true;
+  burstPickle(p);return false;
+ }
+ if(p.frag){p.vy+=.35;p.x=wx(p.x+p.vx);p.y+=p.vy;return p.age<45&&p.y<H}
  if(p.deco){p.vy*=.985;p.y+=p.vy;return p.y>-40}
  const ti=p.seek-1,t=S.tanks[ti];
  if(p.age<p.delay)return true;
  if(!t.alive)return false;
- if(p.age===p.delay){p.x=wx(t.x+(ti%2?-90:90));p.y=-24}
- const dx=wdx(p.x,t.x),dy=t.y-16-p.y,d=Math.hypot(dx,dy),sp=Math.min(16,6+(p.age-p.delay)*.45);
+ if(p.age===p.delay){p.x=wx(W/2);p.y=BURSTY}
+ /* اول از محل انفجار پخش می‌شوند، بعد سراغ حریف می‌روند */
+ const m=p.age-p.delay;
+ if(m<10){p.vx=(ti-(S.tanks.length+1)/2)*4;p.vy=-5+m*.7;p.x=wx(p.x+p.vx);p.y+=p.vy;return true}
+ const dx=wdx(p.x,t.x),dy=t.y-16-p.y,d=Math.hypot(dx,dy),sp=Math.min(16,6+(m-10)*.6);
  if(d<=sp+6){damage(t,10);const y=t.y-18;flash(t.x,y,52,'#d8ff8a',11);ring(t.x,y,56,'#7dff3a',22,6);burst('glow',t.x,y,20,6,{col:'#9dff4a',g:.2,life:34,size:6});burst('debris',t.x,y,8,5,{col:'#4f9a2e',g:.3,spin:.3,life:36,size:5});shake=Math.min(14,shake+6);sfx('pickle');return false}
  p.vx=dx/d*sp;p.vy=dy/d*sp;p.x=wx(p.x+p.vx);p.y+=p.vy;return true;
 }
