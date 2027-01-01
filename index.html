@@ -77,6 +77,11 @@ h1{font-size:34px;color:var(--accent)}h2{font-size:24px}
 #lock{position:fixed;inset:0;z-index:20;background:#060912ee;display:flex;overflow:auto;padding:12px}#lock form{width:100%;margin:auto;background:var(--panel);border:2px solid #ffd23f;border-radius:16px;padding:14px}#lock input{text-align:center}
 #clock{flex:none;font-size:20px;color:#ffc53d;min-width:52px;direction:ltr}#clock.low{color:#ff6b6b}#clock:empty{display:none}
 #over p{margin:0 0 8px}
+.card{background:var(--panel);border:2px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.card.invite{border-color:var(--accent)}
+.idcard{flex-direction:row;align-items:center;justify-content:space-between}.idcard b{font-size:26px;letter-spacing:4px;color:var(--accent);user-select:text;-webkit-user-select:text}
+.friend{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);text-align:start}.friend span{flex:1;min-width:0}.friend small{display:inline-block;margin:0 5px;color:var(--muted)}
+.dot{width:10px;height:10px;border-radius:50%;background:#59607a;flex:none}.dot.on{background:#53d66a}
 </style>
 </head>
 <body>
@@ -96,7 +101,13 @@ window.claude={use:async()=>{
  let offset=0;F.onValue(F.ref(rtdb,'.info/serverTimeOffset'),s=>{offset=s.val()||0});
  /* هر سند به‌صورت متن JSON ذخیره می‌شود تا آرایه‌های خالی و null حذف نشوند */
  const snap=s=>{const v=s.val();return{exists:v!==null,data:()=>v===null?undefined:JSON.parse(v),metadata:{fromCache:false}}};
- return{doc:path=>{const r=F.ref(rtdb,'vk/'+path);return{
+ /* شاخه‌ها (لابی و دوستان): هر برگ یک متن JSON است */
+ const unpack=v=>{if(typeof v==='string'){try{return JSON.parse(v)}catch(_){return v}}return v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,unpack(x)])):v};
+ return{now:()=>Date.now()+offset,node:path=>{const r=F.ref(rtdb,'vk/'+path);return{
+  get:async()=>unpack((await F.get(r)).val()),
+  set:v=>F.set(r,v===null?null:JSON.stringify(v)),
+  watch:cb=>F.onValue(r,s=>cb(unpack(s.val())),()=>{})
+ }},doc:path=>{const r=F.ref(rtdb,'vk/'+path);return{
   get:async()=>snap(await F.get(r)),
   set:async v=>{await F.set(r,JSON.stringify(v))},
   onSnapshot:(next,err)=>F.onValue(r,s=>next(snap(s)),err),
@@ -945,7 +956,7 @@ function rematchOnline(){
  if(room&&room.phase==='lobby'&&room.rematch===g){online();return}
  setup((n,m)=>{
   picking=0;screen='room';view(`${title}<p>در حال آماده‌سازی ریمچ…</p>`);
-  tx(x=>x&&x.gid===g&&(x.phase==='over'||x.phase==='play')?{phase:'lobby',rematch:g,ts:Date.now(),need:x.players.length,map:m,host:x.host,players:x.players.map(q=>({pid:q.pid,name:q.name,tank:-1}))}:null).then(online,fail);
+  tx(x=>x&&x.gid===g&&(x.phase==='over'||x.phase==='play')?{phase:'lobby',rematch:g,ts:Date.now(),need:x.players.length,map:m,host:x.host,players:x.players.map(q=>({pid:q.pid,uid:q.uid,name:q.name,tank:-1}))}:null).then(online,fail);
  },welcome,players.length);
  picking=g;screen='rematchmap';
 }
@@ -1735,7 +1746,7 @@ function askName(){
  screen='name';
  view(`${title}<label for="nm">اسمت چیست؟</label><input id="nm" maxlength="12" autocomplete="off"><button class="main" id="go">ادامه</button><button id="back">برگشت</button>`);
  $('nm').value=myName;
- $('go').onclick=()=>{const v=$('nm').value.trim();if(!v){$('nm').focus();return}myName=v;myTank=-1;try{localStorage.setItem('vk-name',v)}catch(_){}online()};
+ $('go').onclick=()=>{const v=$('nm').value.trim();if(!v){$('nm').focus();return}myName=v;myTank=-1;try{localStorage.setItem('vk-name',v)}catch(_){}hub()};
  $('back').onclick=welcome;
 }
 function setup(cb,back,fixed){
@@ -1793,12 +1804,13 @@ function chooseCount(){setup((n,m)=>{
 },welcome)}
 
 /* ---------- آنلاین ---------- */
-const REF=()=>db.doc('rooms/art');
+const REF=id=>db.doc('rooms/'+(id||roomId));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function tx(fn){
+ const id=roomId;
  for(let i=0;i<8;i++){
-  const l=await db.doc('rooms/lock').acquire({holder:pid,ttlMs:1500});
-  if(l.acquired){const s=await REF().get();const cur=s.exists?s.data():null,next=fn(cur&&JSON.parse(JSON.stringify(cur)));if(next)await REF().set(next);room=next||cur;roomLoaded=true;sync();return next}
+  const l=await db.doc('locks/'+id).acquire({holder:pid,ttlMs:1500});
+  if(l.acquired){const s=await REF(id).get();const cur=s.exists?s.data():null,next=fn(cur&&JSON.parse(JSON.stringify(cur)));if(next)await REF(id).set(next);if(id===roomId){room=next||cur;roomLoaded=true;sync()}return next}
   await sleep(500+Math.random()*500);
  }
  throw new Error('busy');
@@ -1814,7 +1826,6 @@ function online(){
  if(!roomLoaded){screen='connecting';view(`${title}<p>در حال دریافت اتاق…</p><button id="back">برگشت</button>`);$('back').onclick=welcome;return}
  screen='room';lobby();
 }
-function resetRoom(){screen='room';tx(r=>r&&r.phase==='over'?{phase:'none'}:null).then(online,fail)}
 let myTank=-1;
 /* اگر همه آمده‌اند و تانک دارند، بازی شروع می‌شود */
 function begin(x){
@@ -1824,12 +1835,121 @@ function begin(x){
  }
  return x;
 }
+/* ---------- لابی: شناسه‌ی بازیکن، دوستان و دعوت ---------- */
+let myId='',me_={},friends={},watching={},hubStarted=false;
+try{myId=localStorage.getItem('vk-uid')||''}catch(_){}
+const FID=/^\d{6}$/,INVITE_MS=600000,ONLINE_MS=50000;
+const U=(id,rest='')=>db.node('users/'+id+rest);
+const digits=v=>v.replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g,'');
+const isOn=u=>!!u&&db.now()-(u.ts||0)<ONLINE_MS;
+const beat=()=>{if(hubStarted&&mode==='online'&&document.visibilityState!=='hidden')U(myId,'/ts').set(db.now()).catch(()=>{})};
+setInterval(beat,15000);document.addEventListener('visibilitychange',beat);
+/* ساخت یا بازیابی شناسه و گوش دادن به اطلاعات خودم */
+async function signIn(){
+ if(!FID.test(myId)){
+  do{myId=String(100000+Math.floor(Math.random()*900000))}while(await U(myId).get());
+  try{localStorage.setItem('vk-uid',myId)}catch(_){}
+ }
+ await U(myId,'/name').set(myName);await U(myId,'/ts').set(db.now());
+ if(hubStarted)return;hubStarted=true;
+ U(myId).watch(v=>{
+  me_=v||{};
+  for(const id in me_.fr||{})if(FID.test(id)&&!watching[id])watching[id]=U(id).watch(u=>{friends[id]=u||{};refreshLobby()});
+  refreshLobby();
+ });
+}
+function refreshLobby(){if(screen==='hub')paintHub();paintInvite()}
+function hub(){
+ closeLock();mode='online';
+ if(!dbReady){screen='connecting';view(`${title}<p>در حال اتصال…</p><button id="back">برگشت</button>`);$('back').onclick=welcome;return}
+ if(!db){fail();return}
+ screen='connecting';view(`${title}<p>در حال ورود به لابی…</p><button id="back">برگشت</button>`);$('back').onclick=welcome;
+ signIn().then(()=>{if(screen!=='connecting')return;screen='hub';showHub()},fail);
+}
+function showHub(){
+ view(`<h2>لابی · ${esc(myName)}</h2>
+ <div class="card idcard"><span>کد تو</span><b dir="ltr" id="myid">${myId}</b><button id="copy">کپی</button></div>
+ <div id="invs"></div>
+ <button class="main" id="host">🎮 ساخت اتاق بازی</button>
+ <div class="card"><label for="fid">کد دوستت را بنویس</label><input id="fid" inputmode="numeric" maxlength="6" autocomplete="off" dir="ltr" placeholder="123456"><div class="row"><button id="add">افزودن دوست</button><button id="join">ورود به اتاقش</button></div><p class="muted" id="hint" role="status"></p></div>
+ <div id="reqs"></div><div id="frs"></div><button id="back">برگشت</button>`);
+ const say=t=>{const e=$('hint');if(e)e.textContent=t};
+ const typed=()=>{const v=digits($('fid').value);if(!FID.test(v)){say('کد باید ۶ رقم باشد');return ''}if(v===myId){say('این کد خودت است');return ''}return v};
+ $('copy').onclick=()=>{const b=$('copy');(navigator.clipboard?navigator.clipboard.writeText(myId):Promise.reject()).then(()=>b.textContent='کپی شد',()=>b.textContent='دستی بنویسش')};
+ $('host').onclick=()=>openRoom(myId);
+ $('join').onclick=()=>{const v=typed();if(v)openRoom(v)};
+ $('add').onclick=async()=>{
+  const v=typed();if(!v)return;
+  if((me_.fr||{})[v]){say('از قبل دوست هستید');return}
+  const u=await U(v).get().catch(()=>null);
+  if(!u||!u.name){say('بازیکنی با این کد پیدا نشد');return}
+  if((me_.req||{})[v]){accept(v,u.name);say(u.name+' به دوستانت اضافه شد');return}
+  await U(v,'/req/'+myId).set({name:myName});say('درخواست دوستی برای '+u.name+' فرستاده شد');
+ };
+ $('back').onclick=welcome;paintHub();
+}
+function accept(id,name){
+ U(myId,'/fr/'+id).set({name});U(id,'/fr/'+myId).set({name:myName});
+ U(myId,'/req/'+id).set(null);U(id,'/req/'+myId).set(null);
+}
+const nameOf=id=>String((friends[id]||{}).name||((me_.fr||{})[id]||{}).name||id);
+function paintHub(){
+ const box_=$('frs');if(!box_)return;
+ /* فهرست فقط وقتی عوض شد دوباره ساخته می‌شود تا دکمه‌ها زیر انگشت نپرند */
+ const set=(e,h)=>{if(e._h!==h){e._h=h;e.innerHTML=h}};
+ const invs=Object.entries(me_.inv||{}).filter(([id,v])=>FID.test(id)&&v&&db.now()-v.ts<INVITE_MS);
+ const had=$('invs')._h;set($('invs'),invs.map(([id,v])=>`<div class="card invite"><span>📩 <b>${esc(String(v.name))}</b> تو را به بازی دعوت کرده</span><div class="row"><button class="main" data-go="${id}">ورود</button><button data-no="${id}">رد</button></div></div>`).join(''));if(invs.length&&$('invs')._h!==had)$('invs').scrollIntoView({block:'nearest'});
+ const reqs=Object.entries(me_.req||{}).filter(([id,v])=>FID.test(id)&&v);
+ set($('reqs'),reqs.map(([id,v])=>`<div class="card"><span><b>${esc(String(v.name))}</b> <small dir="ltr">${id}</small> می‌خواهد دوستت شود</span><div class="row"><button class="main" data-yes="${id}">قبول</button><button data-deny="${id}">رد</button></div></div>`).join(''));
+ const ids=Object.keys(me_.fr||{}).filter(id=>FID.test(id)).sort((a,b)=>isOn(friends[b])-isOn(friends[a]));
+ set(box_,`<p>دوستان (${ids.length})</p>`+(ids.length?ids.map(id=>{const on=isOn(friends[id]);return `<div class="friend"><i class="dot ${on?'on':''}"></i><span><b>${esc(nameOf(id))}</b><small dir="ltr">${id}</small><small>${on?'آنلاین':'آفلاین'}</small></span>${on?`<button data-go="${id}">ورود به اتاقش</button>`:''}<button data-del="${id}" aria-label="حذف دوست">✕</button></div>`}).join(''):'<p class="muted">هنوز دوستی اضافه نکرده‌ای. کدت را برای دوستانت بفرست.</p>'));
+ const on=(sel,fn)=>box.querySelectorAll(sel).forEach(b=>b.onclick=()=>fn(b));
+ on('[data-go]',b=>{U(myId,'/inv/'+b.dataset.go).set(null);openRoom(b.dataset.go)});
+ on('[data-no]',b=>U(myId,'/inv/'+b.dataset.no).set(null));
+ on('[data-yes]',b=>accept(b.dataset.yes,String(me_.req[b.dataset.yes].name)));
+ on('[data-deny]',b=>U(myId,'/req/'+b.dataset.deny).set(null));
+ on('[data-del]',b=>{if(!b.dataset.sure){b.dataset.sure=1;b.textContent='حذف؟';return}const id=b.dataset.del;U(myId,'/fr/'+id).set(null);U(id,'/fr/'+myId).set(null)});
+}
+/* دعوت دوستان از داخل اتاق انتظار */
+const invited=new Set();
+function paintInvite(){
+ const e=$('invite');if(!e||screen!=='room')return;
+ const inRoom=new Set((room&&room.players||[]).map(p=>p.uid));
+ const ids=Object.keys(me_.fr||{}).filter(id=>FID.test(id)&&isOn(friends[id])&&!inRoom.has(id));
+ const h=ids.length?'<p>دعوت دوستان آنلاین</p>'+ids.map(id=>{const k=roomId+':'+id;return `<div class="friend"><i class="dot on"></i><span><b>${esc(nameOf(id))}</b></span><button data-inv="${id}" ${invited.has(k)?'disabled':''}>${invited.has(k)?'دعوت شد':'دعوت'}</button></div>`}).join(''):'<p class="muted">دوست آنلاینی برای دعوت نیست.</p>';
+ if(e._h===h)return;e._h=h;e.innerHTML=h;
+ e.querySelectorAll('[data-inv]').forEach(b=>b.onclick=()=>{const id=b.dataset.inv;invited.add(roomId+':'+id);U(id,'/inv/'+myId).set({name:myName,room:roomId,ts:db.now()});paintInvite()});
+}
+setInterval(refreshLobby,5000);
+/* خروج از اتاق انتظار و برگشت به لابی */
+function leaveRoom(){
+ const inside=room&&room.phase==='lobby'&&room.players.some(p=>p.pid===pid);
+ myTank=-1;screen='hub';
+ if(inside)tx(x=>{if(!x||x.phase!=='lobby')return null;if(roomId===myId)return {phase:'none'};x.players=x.players.filter(p=>p.pid!==pid);return x}).catch(()=>{});
+ hub();
+}
+/* هر میزبان اتاق خودش را دارد؛ کد اتاق همان کد میزبان است */
+let roomId='',unsubRoom=null;
+function openRoom(id){
+ myTank=-1;
+ if(roomId!==id){
+  if(unsubRoom)unsubRoom();roomId=id;room=null;roomLoaded=false;screen='connecting';
+  unsubRoom=db.doc('rooms/'+id).onSnapshot(s=>{
+   if(roomId!==id||(s.metadata.fromCache&&!s.exists))return;
+   room=s.exists?s.data():null;const first=!roomLoaded;roomLoaded=true;
+   if(first&&screen==='connecting')online();else sync();
+  },()=>fail());
+  if(screen==='room')return;
+ }
+ online();
+}
 function lobby(){
  const r=stale(room)?null:room;
  if(!r||r.phase==='none'||r.phase==='over'){
-  if(myTank<0){screen='room';tankPicker(`${title}<p>${esc(myName)}، تانکت را انتخاب کن</p>`,{},t=>{myTank=t;lobby();$('menu').scrollTop=0},'<button id="back">برگشت</button>');$('back').onclick=welcome;return}
+  if(roomId!==myId){screen='room';view(`${title}<p>میزبان (کد <span dir="ltr">${esc(roomId)}</span>) هنوز اتاقی نساخته. همین‌جا بمان تا بسازد.</p><button id="back">برگشت به لابی</button>`);$('back').onclick=leaveRoom;return}
+  if(myTank<0){screen='room';tankPicker(`${title}<p>${esc(myName)}، تانکت را انتخاب کن</p>`,{},t=>{myTank=t;lobby();$('menu').scrollTop=0},'<button id="back">برگشت</button>');$('back').onclick=leaveRoom;return}
   setup((n,m)=>{view(`${title}<p>در حال ساخت اتاق…</p>`);screen='room';
-   tx(x=>x&&(x.phase==='lobby'||x.phase==='play')&&!stale(x)?null:{phase:'lobby',ts:Date.now(),need:n,map:m,host:pid,players:[{pid,name:myName,tank:myTank}]}).then(()=>{screen='room';lobby()},fail)},()=>{myTank=-1;lobby()});
+   tx(x=>x&&(x.phase==='lobby'||x.phase==='play')&&!stale(x)?null:{phase:'lobby',ts:Date.now(),need:n,map:m,host:pid,players:[{pid,uid:myId,name:myName,tank:myTank}]}).then(()=>{screen='room';lobby()},fail)},()=>{myTank=-1;lobby()});
   return;
  }
  screen='room';
@@ -1837,11 +1957,11 @@ function lobby(){
  if(r.phase==='play'){
   if(mine>=0){enter();return}
   view(`${title}<p>یک بازی در جریان است. صبر کن تا تمام شود.</p>${resetBtn()}<button id="back">برگشت</button>`);
-  bindReset();$('back').onclick=welcome;return;
+  bindReset();$('back').onclick=leaveRoom;return;
  }
  const names=r.players.map((p,i)=>`<b style="color:${COLORS[i]}">${esc(p.name)}</b>${p.tank>=0?' ('+TANKS[p.tank].n+')':' (در حال انتخاب)'}`).join(' · ');
  const head=`${title}<p>بازی ${r.need} نفره · ${MAPS[r.map].n}<br>${r.rematch?`ریمچ: ${r.players.filter(q=>q.tank>=0).length} از ${r.need} نفر تانک انتخاب کرده‌اند`:`${r.players.length} از ${r.need} نفر آمده‌اند`}</p><p>${names}</p>`;
- const foot=`${resetBtn()}<button id="back">برگشت</button>`;
+ const foot=`${mine>=0?'<div id="invite"></div>':''}${resetBtn()}<button id="back">برگشت به لابی</button>`;
  const taken={};r.players.forEach((p,i)=>{if(p.tank>=0&&i!==mine)taken[p.tank]=p.name});
  if(mine>=0&&r.players[mine].tank<0){
   tankPicker(head+`<p>${esc(myName)}، تانکت را دوباره انتخاب کن</p>`,taken,t=>{tx(x=>{
@@ -1852,13 +1972,13 @@ function lobby(){
   if(r.players.length>=r.need){view(`${head}<p>اتاق پر است.</p>${foot}`)}
   else tankPicker(head+`<p>${esc(myName)}، تانکت را انتخاب کن تا وارد بازی شوی</p>`,taken,t=>{myTank=t;tx(x=>{
    if(!x||x.phase!=='lobby'||x.players.length>=x.need||x.players.some(p=>p.pid===pid||p.tank===t))return null;
-   x.players.push({pid,name:myName,tank:t});x.ts=Date.now();
+   x.players.push({pid,uid:myId,name:myName,tank:t});x.ts=Date.now();
    return begin(x);
   }).catch(fail)},foot);
- }else view(`${head}<p>منتظر بقیه…<br><span class="muted">لینک بازی را برای دوستانت بفرست.</span></p>${foot}`);
- bindReset();$('back').onclick=welcome;
+ }else view(`${head}<p>منتظر بقیه…<br><span class="muted">کد اتاق: <b dir="ltr">${esc(roomId)}</b> · دوستانت با همین کد وارد می‌شوند.</span></p>${foot}`);
+ bindReset();$('back').onclick=leaveRoom;paintInvite();
 }
-const resetBtn=()=>'<button id="reset">بستن این اتاق و ساخت اتاق تازه</button>';
+const resetBtn=()=>roomId===myId?'<button id="reset">بستن این اتاق و ساخت اتاق تازه</button>':'';
 function bindReset(){const b=$('reset');if(!b)return;let armed=false;b.onclick=()=>{if(!armed){armed=true;b.textContent='همه بیرون می‌روند. دوباره بزن';return}tx(()=>({phase:'none'})).catch(fail)}}
 let gid=0;
 function enter(){
@@ -1885,13 +2005,8 @@ function sync(){
 }
 window.claude?.use?.('db').then(d=>{
  db=d;dbReady=true;
- if(!d){if(screen==='connecting')fail();return}
- REF().onSnapshot(s=>{
-  if(s.metadata.fromCache&&!s.exists)return;
-  room=s.exists?s.data():null;const first=!roomLoaded;roomLoaded=true;
-  if(first&&screen==='connecting')online();else sync();
- },()=>fail());
-},()=>{dbReady=true});
+ if(screen==='connecting'&&!roomId)hub();
+},()=>{dbReady=true;if(screen==='connecting')fail()});
 if(!window.claude?.use)dbReady=true;
 Promise.all(SPRITES.map(i=>i.decode().catch(()=>{}))).then(welcome);
 </script>
