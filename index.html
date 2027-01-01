@@ -895,10 +895,29 @@ function checkWin(){
  phase='over';
  const i=S.tanks.findIndex(k=>k.alive);
  const o=$('over');o.hidden=false;
- o.innerHTML=`<h1>${i<0?'مساوی!':esc(players[i].name)+' برنده شد'}</h1><button class="main" id="again">بازی دوباره</button>`;
- $('again').onclick=leave;$('clock').textContent='';
+ o.innerHTML=`<h1>${i<0?'مساوی!':esc(players[i].name)+' برنده شد'}</h1><button class="main" id="rematch">🔁 ریمچ</button><p id="wants" hidden></p><button id="again">صفحه‌ی اول</button>`;
+ $('rematch').onclick=mode==='local'?rematchLocal:rematchOnline;$('again').onclick=leave;$('clock').textContent='';
+ if(mode==='online')showWants();
 }
-function leave(){phase='off';running=false;S=null;$('game').hidden=true;$('menu').hidden=false;if(mode==='online'&&room&&room.phase==='over')resetRoom();else welcome()}
+/* ریمچ: همان بازیکن‌ها و همان نقشه؛ هر نفر دوباره تانک انتخاب می‌کند */
+function toMenu(){phase='off';running=false;S=null;$('over').hidden=true;$('game').hidden=true;$('menu').hidden=false;$('clock').textContent=''}
+function rematchLocal(){
+ const names=players.map(p=>p.name),m=mapId,list=[];toMenu();screen='count';
+ const next=()=>{
+  if(list.length===names.length){startGame(firstRound(newState(names.length,m,list.map(p=>p.tank),(Date.now()>>>0))),list,m);startPlanning();return}
+  const i=list.length,taken={};list.forEach(p=>taken[p.tank]=p.name);
+  tankPicker(`<h2 style="color:${COLORS[i]}">${esc(names[i])}</h2><p>ریمچ! تانکت را انتخاب کن</p>`,taken,t=>{list.push({name:names[i],tank:t});mapId=m;next();$('menu').scrollTop=0},'<button id="back">برگشت</button>');
+  $('back').onclick=welcome;
+ };mapId=m;next();
+}
+function rematchOnline(){
+ const g=gid;toMenu();screen='room';view(`${title}<p>در حال آماده‌سازی ریمچ…</p>`);
+ tx(x=>x&&x.gid===g&&(x.phase==='over'||x.phase==='play')?{phase:'lobby',rematch:g,ts:Date.now(),need:x.players.length,map:x.map,host:x.host,players:x.players.map(q=>({pid:q.pid,name:q.name,tank:-1}))}:null).then(online,fail);
+}
+function showWants(){
+ const e=$('wants');if(e&&room&&room.phase==='lobby'&&room.rematch===gid){e.hidden=false;e.textContent='بقیه ریمچ زدند و منتظر تو هستند'}
+}
+function leave(){toMenu();welcome()}
 /* تمام‌صفحه و قفل افقی (اگر مرورگر اجازه بدهد) */
 function goFull(){try{const r=document.documentElement.requestFullscreen?.();r&&r.then(()=>screen_.orientation?.lock?.('landscape').catch(()=>{})).catch(()=>{})}catch(_){}}
 const screen_=window.screen;
@@ -1762,6 +1781,14 @@ function online(){
 }
 function resetRoom(){screen='room';tx(r=>r&&r.phase==='over'?{phase:'none'}:null).then(online,fail)}
 let myTank=-1;
+/* اگر همه آمده‌اند و تانک دارند، بازی شروع می‌شود */
+function begin(x){
+ if(x.players.length===x.need&&x.players.every(q=>q.tank>=0)){
+  const keepM=mapId;mapId=x.map;
+  x.phase='play';x.state=firstRound(newState(x.need,x.map,x.players.map(q=>q.tank),(Date.now()>>>0)));x.plans={};x.gid=Date.now();delete x.rematch;mapId=keepM;
+ }
+ return x;
+}
 function lobby(){
  const r=stale(room)?null:room;
  if(!r||r.phase==='none'||r.phase==='over'){
@@ -1778,19 +1805,20 @@ function lobby(){
   bindReset();$('back').onclick=welcome;return;
  }
  const names=r.players.map((p,i)=>`<b style="color:${COLORS[i]}">${esc(p.name)}</b>${p.tank>=0?' ('+TANKS[p.tank].n+')':' (در حال انتخاب)'}`).join(' · ');
- const head=`${title}<p>بازی ${r.need} نفره · ${MAPS[r.map].n}<br>${r.players.length} از ${r.need} نفر آمده‌اند</p><p>${names}</p>`;
+ const head=`${title}<p>بازی ${r.need} نفره · ${MAPS[r.map].n}<br>${r.rematch?`ریمچ: ${r.players.filter(q=>q.tank>=0).length} از ${r.need} نفر تانک انتخاب کرده‌اند`:`${r.players.length} از ${r.need} نفر آمده‌اند`}</p><p>${names}</p>`;
  const foot=`${resetBtn()}<button id="back">برگشت</button>`;
  const taken={};r.players.forEach((p,i)=>{if(p.tank>=0&&i!==mine)taken[p.tank]=p.name});
- if(mine<0){
+ if(mine>=0&&r.players[mine].tank<0){
+  tankPicker(head+`<p>${esc(myName)}، تانکت را دوباره انتخاب کن</p>`,taken,t=>{tx(x=>{
+   if(!x||x.phase!=='lobby'||x.players.some(q=>q.tank===t))return null;
+   const q=x.players.find(q=>q.pid===pid);if(!q)return null;q.tank=t;x.ts=Date.now();return begin(x);
+  }).catch(fail)},foot);
+ }else if(mine<0){
   if(r.players.length>=r.need){view(`${head}<p>اتاق پر است.</p>${foot}`)}
   else tankPicker(head+`<p>${esc(myName)}، تانکت را انتخاب کن تا وارد بازی شوی</p>`,taken,t=>{myTank=t;tx(x=>{
    if(!x||x.phase!=='lobby'||x.players.length>=x.need||x.players.some(p=>p.pid===pid||p.tank===t))return null;
    x.players.push({pid,name:myName,tank:t});x.ts=Date.now();
-   if(x.players.length===x.need){
-    const keepM=mapId;mapId=x.map;
-    x.phase='play';x.state=firstRound(newState(x.need,x.map,x.players.map(p=>p.tank),(Date.now()>>>0)));x.plans={};x.gid=Date.now();mapId=keepM;
-   }
-   return x;
+   return begin(x);
   }).catch(fail)},foot);
  }else view(`${head}<p>منتظر بقیه…<br><span class="muted">لینک بازی را برای دوستانت بفرست.</span></p>${foot}`);
  bindReset();$('back').onclick=welcome;
@@ -1807,7 +1835,7 @@ function sync(){
  if(mode!=='online')return;
  if(running){
   if(room&&room.phase==='none'&&room.why==='idle'){if(phase!=='over'&&phase!=='run')closed();return}
-  if(!room||room.gid!==gid){if(alive()<2)return;phase='off';running=false;S=null;$('game').hidden=true;$('menu').hidden=false;online();return}
+  if(!room||room.gid!==gid){if(alive()<2){showWants();return}phase='off';running=false;S=null;$('game').hidden=true;$('menu').hidden=false;online();return}
   if(phase==='run'||phase==='over')return;
   if(room.state.round>S.round){
    if(room.last&&room.last.round===S.round)runRound(room.last.pre,room.last.plans);
