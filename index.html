@@ -3,6 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#14163f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>تانک‌های Varagh Kade</title>
 <meta name="claude:search" content="بازی تانک دوبعدی نوبتی برای دو تا چهار نفر، شبیه Pocket Tanks. ده تانک با قدرت‌های مخصوص، سه نقشه با سکوهای ترک‌خور. آنلاین یا روی یک گوشی.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lalezar&family=Vazirmatn:wght@400;700&display=swap">
@@ -1049,7 +1056,21 @@ function leave(){toMenu();welcome()}
 /* تمام‌صفحه و قفل افقی (اگر مرورگر اجازه بدهد) */
 function goFull(){try{const r=document.documentElement.requestFullscreen?.();r&&r.then(()=>screen_.orientation?.lock?.('landscape').catch(()=>{})).catch(()=>{})}catch(_){}}
 const screen_=window.screen;
-$('full').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});else goFull();setTimeout(fit,400)};
+/* تمام‌صفحه و افقی شدن خودکار. مرورگر فقط بعد از لمس کاربر اجازه می‌دهد؛ */
+/* اگر خود کاربر با دکمه خاموشش کند، دیگر خودکار روشن نمی‌شود. */
+let autoFs=true;try{autoFs=localStorage.getItem('vk-fs')!=='off'}catch(_){}
+const installed=()=>matchMedia('(display-mode: fullscreen),(display-mode: standalone)').matches||navigator.standalone===true;
+const touch=()=>matchMedia('(pointer:coarse)').matches;
+const wantFs=()=>autoFs&&touch()&&!installed()&&!document.fullscreenElement&&!!document.documentElement.requestFullscreen;
+function toggleFs(){
+ autoFs=!document.fullscreenElement;try{localStorage.setItem('vk-fs',autoFs?'on':'off')}catch(_){}
+ if(autoFs)goFull();else document.exitFullscreen().catch(()=>{});
+}
+addEventListener('pointerup',e=>{if(wantFs()&&!e.target.closest?.('#full,#fs,input,label'))goFull()},true);
+/* اندروید: وقتی بازی نصب شده، چرخش از همان اول قفل می‌شود */
+if(installed())screen_.orientation?.lock?.('landscape').catch(()=>{});
+let installAsk=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();installAsk=e});
+$('full').onclick=()=>{toggleFs();setTimeout(fit,400)};
 $('anyway').onclick=()=>$('rotate').classList.add('skip');
 addEventListener('fullscreenchange',()=>setTimeout(()=>{if(running)fit()},100));
 $('snd').onclick=()=>{soundOn=!soundOn;$('snd').textContent=soundOn?'صدا: روشن':'صدا: خاموش';$('snd').setAttribute('aria-pressed',soundOn)};
@@ -1823,7 +1844,7 @@ let favTank=0,connected=false,gmode='classic',gonline=true,sheetName='';
 try{const v=+localStorage.getItem('vk-tank');if(v>=0&&v<TANKS.length)favTank=v;gmode=localStorage.getItem('vk-md')||'classic';gonline=localStorage.getItem('vk-net')!=='off';soundOn=localStorage.getItem('vk-snd')!=='off'}catch(_){}
 const store_=(k,v)=>{try{localStorage.setItem(k,v)}catch(_){}};
 if(!soundOn&&$('snd'))$('snd').textContent='صدا: خاموش';
-const full=()=>{if(matchMedia('(pointer:coarse)').matches&&!document.fullscreenElement)goFull()};
+const full=()=>{if(wantFs())goFull()};
 const MODES={classic:{n:'بازی کلاسیک',sub:'۲ تا ۴ نفر',ic:'🎯'},team:{n:'بازی تیمی',sub:'2v2',ic:'⚔️',need:4},deadly:{n:'بازی مرگبار',sub:'1v1 · جان نصف',ic:'💀',need:2}};
 if(!MODES[gmode])gmode='classic';
 
@@ -1947,9 +1968,10 @@ const invCards=()=>liveInvites().map(([id,v])=>`<div class="card invite"><span>�
 const SHEETS={
  profile(b){const L=levelOf(PROF.xp);b.innerHTML=`<p class="big" style="color:${HEX[PROF.use.color]}">${esc(myName)}</p><p>${esc(TITLE(PROF.use.title))}</p><p>سطح ${L.l} · ${L.xp}/${L.need} تجربه</p>${FID.test(myId)?`<div class="card"><span>کد تو</span><b class="code" dir="ltr" id="myid">${myId}</b><button id="copy">کپی کد</button></div>`:'<p>بعد از اتصال به اینترنت کد می‌گیری.</p>'}<button class="main" id="ren">تغییر اسم</button>`;
   if($('copy'))$('copy').onclick=()=>copyCode($('copy'));$('ren').onclick=()=>editProfile()},
- settings(b){b.innerHTML=`<button id="sset">${soundOn?'🔊 صدا: روشن':'🔇 صدا: خاموش'}</button><button id="fs">⛶ تمام‌صفحه</button><button id="ren">✏️ تغییر اسم</button>`;
+ settings(b){b.innerHTML=`<button id="sset">${soundOn?'🔊 صدا: روشن':'🔇 صدا: خاموش'}</button><button id="fs">⛶ تمام‌صفحه</button><button id="ren">✏️ تغییر اسم</button>${installed()?'':installAsk?'<button class="main" id="inst">📲 نصب بازی روی گوشی</button>':'<p class="muted">برای اینکه همیشه خودکار تمام‌صفحه و افقی باز شود: منوی مرورگر ← «افزودن به صفحه‌ی اصلی»، بعد از آیکن بازی وارد شو.</p>'}`;
+  if($('inst'))$('inst').onclick=()=>{installAsk.prompt();installAsk=null;openSheet('settings')};
   $('sset').onclick=()=>{soundOn=!soundOn;store_('vk-snd',soundOn?'on':'off');$('snd').textContent=soundOn?'صدا: روشن':'صدا: خاموش';openSheet('settings')};
-  $('fs').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen?.();else goFull()};$('ren').onclick=()=>editProfile()},
+  $('fs').onclick=toggleFs;$('ren').onclick=()=>editProfile()},
  daily(b){const i=dailyIndex(),ready=dailyReady();b.innerHTML=`<div class="days">${DAILY.map((r,j)=>`<div class="${j<i||(j===i&&!ready)?'done':j===i?'now':''}"><small>روز ${j+1}</small><b>${reward(r)}</b></div>`).join('')}</div><button class="main" id="claim" ${ready?'':'disabled'}>${ready?'دریافت جایزه‌ی امروز':'امروز گرفتی؛ فردا بیا'}</button>`;
   $('claim').onclick=()=>{if(!dailyReady())return;const j=dailyIndex();PROF.streak=j+1;PROF.daily=dayStr();gain(DAILY[j]);save();toast('دریافت شد: '+reward(DAILY[j]));openSheet('daily')}},
  missions(b){b.innerHTML=MISSIONS.map(m=>{const v=Math.min(m.need,PROF.dm[m.id]||0),done=PROF.claimed[m.id];return `<div class="card mission"><span>${m.n}<small>${reward(m.r)}</small><u><s style="width:${100*v/m.need}%"></s></u></span><button data-claim="${m.id}" class="${v>=m.need&&!done?'main':''}" ${v>=m.need&&!done?'':'disabled'}>${done?'✔':v>=m.need?'دریافت':v+'/'+m.need}</button></div>`}).join('')+'<p class="muted">هر روز از نو شروع می‌شوند. بازی Offline حساب نمی‌شود.</p>';
